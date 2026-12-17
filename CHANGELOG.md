@@ -6,6 +6,11 @@ The format is inspired by Keep a Changelog.
 
 ---
 
+## [1.1.0]
+
+- Ported initial container search and per-item reveal timing to SPT 4.1.6 (EFT build 40743).
+- Resolve both async methods through their state machine attributes and check each delay before patching.
+
 ## [0.1.0] - 2026-07-04
 
 ### Added

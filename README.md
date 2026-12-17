@@ -14,7 +14,7 @@ by <strong>moon11yy</strong>
 
 ---
 
-![SPT](https://img.shields.io/badge/SPT-4.0.13-blue)
+![SPT](https://img.shields.io/badge/SPT-4.1.6-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![C#](https://img.shields.io/badge/C%23-.NET%20Framework%204.7.2-purple)
 
@@ -103,7 +103,7 @@ BepInEx/plugins/
 
 ## ✅ Compatibility
 
-- SPT **4.0.13**
+- SPT **4.1.6** (EFT build **40743**)
 - Client-side only
 - Works with existing saves
 
@@ -118,7 +118,13 @@ The project is open source and uses:
 - Harmony
 - BepInEx
 
-Testing is recommended on a clean SPT installation before using large modlists.
+Set `SPT_DIR` to the root of an SPT 4.1.6 installation when building:
+
+```powershell
+dotnet build -c Release -p:SPT_DIR="C:\Games\SPT"
+```
+
+The plugin DLL is built into `bin/Release/net472/`.
 
 ---
 

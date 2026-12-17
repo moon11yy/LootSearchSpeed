@@ -3,8 +3,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+using EFT.InventoryLogic.Operations;
 using HarmonyLib;
 using LootSearchSpeed.Core;
 using LootSearchSpeed.Utils;
@@ -13,9 +17,10 @@ namespace LootSearchSpeed.Patches;
 
 internal sealed class ContainerSearchPatch : BasePatch
 {
-    // Default Escape from Tarkov search delays.
     private const int VanillaInitialSearchDelayMs = 2000;
-    private const float VanillaItemRevealDelayMs = 1000f;
+    private const float MillisecondsPerSecond = 1000f;
+
+    private static readonly MethodInfo Delay = typeof(Task).GetMethod(nameof(Task.Delay), new[] { typeof(int) })!;
 
     public ContainerSearchPatch(Harmony harmony) : base(harmony)
     {
@@ -23,90 +28,91 @@ internal sealed class ContainerSearchPatch : BasePatch
 
     internal override void Apply()
     {
-        Type? initialStateMachine = AccessTools.TypeByName("GClass3515+Struct915");
-        Type? revealStateMachine = AccessTools.TypeByName("GClass3515+Struct916");
+        PatchAsyncMethod(nameof(ActiveSearchContentOperation.Open), nameof(InitialDelayTranspiler));
+        PatchAsyncMethod(nameof(ActiveSearchContentOperation.SearchContent), nameof(ItemRevealDelayTranspiler));
+    }
 
-        if (initialStateMachine == null || revealStateMachine == null)
+    private void PatchAsyncMethod(string methodName, string transpilerName)
+    {
+        Type operation = typeof(ActiveSearchContentOperation);
+        MethodInfo? method = operation.GetMethod(methodName, Type.EmptyTypes);
+        Type? stateMachine = method?.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType;
+        MethodInfo? moveNext = stateMachine?.GetMethod(
+            "MoveNext", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+        if (moveNext == null)
         {
-            Log.Warning("Container search state machines were not found.");
+            Log.Warning($"Could not find the async search target {operation.Name}.{methodName}.");
             return;
         }
 
-        MethodInfo? initialMoveNext = AccessTools.Method(initialStateMachine, "MoveNext");
-        MethodInfo? revealMoveNext = AccessTools.Method(revealStateMachine, "MoveNext");
-
-        if (initialMoveNext == null || revealMoveNext == null)
-        {
-            Log.Warning("Container search MoveNext methods were not found.");
-            return;
-        }
-
-        Harmony.Patch(
-            initialMoveNext,
-            transpiler: new HarmonyMethod(typeof(ContainerSearchPatch), nameof(InitialDelayTranspiler)));
-
-        Harmony.Patch(
-            revealMoveNext,
-            transpiler: new HarmonyMethod(typeof(ContainerSearchPatch), nameof(ItemRevealDelayTranspiler)));
-
-        Log.Info("ContainerSearchPatch applied.");
+        Harmony.Patch(moveNext, transpiler: new HarmonyMethod(typeof(ContainerSearchPatch), transpilerName));
     }
 
     private static IEnumerable<CodeInstruction> InitialDelayTranspiler(IEnumerable<CodeInstruction> instructions)
     {
-        foreach (CodeInstruction instruction in instructions)
-        {
-            if (instruction.opcode == OpCodes.Ldc_I4 &&
-                instruction.operand is int value &&
-                value == VanillaInitialSearchDelayMs)
-            {
-                yield return new CodeInstruction(
-                    OpCodes.Call,
-                    AccessTools.Method(typeof(ContainerSearchPatch), nameof(GetInitialSearchDelayMs)));
-
-                continue;
-            }
-
-            yield return instruction;
-        }
+        return ReplaceDelayConstant(
+            instructions,
+            delayIndexOffset: 1,
+            matches: (code, i) => code[i].opcode == OpCodes.Ldc_I4 &&
+                code[i].operand is int value && value == VanillaInitialSearchDelayMs,
+            replacementName: nameof(GetInitialSearchDelayMs),
+            phase: "Initial search");
     }
 
     private static IEnumerable<CodeInstruction> ItemRevealDelayTranspiler(IEnumerable<CodeInstruction> instructions)
     {
+        return ReplaceDelayConstant(
+            instructions,
+            delayIndexOffset: 3,
+            matches: (code, i) => code[i].opcode == OpCodes.Ldc_R4 &&
+                code[i].operand is float value && value == MillisecondsPerSecond &&
+                code[i + 1].opcode == OpCodes.Mul && code[i + 2].opcode == OpCodes.Conv_I4,
+            replacementName: nameof(GetItemRevealMillisecondsPerSecond),
+            phase: "Item reveal");
+    }
 
-        foreach (CodeInstruction instruction in instructions)
+    private static IEnumerable<CodeInstruction> ReplaceDelayConstant(
+        IEnumerable<CodeInstruction> instructions,
+        int delayIndexOffset,
+        Func<IReadOnlyList<CodeInstruction>, int, bool> matches,
+        string replacementName,
+        string phase)
+    {
+        var code = instructions.ToList();
+        int matchIndex = -1;
+        int matchCount = 0;
+        for (int i = 0; i < code.Count - delayIndexOffset; i++)
         {
-            if (instruction.opcode == OpCodes.Ldc_R4 &&
-                instruction.operand is float value &&
-                Math.Abs(value - VanillaItemRevealDelayMs) < 0.01f)
+            CodeInstruction delayCall = code[i + delayIndexOffset];
+            if (delayCall.opcode == OpCodes.Call && Equals(delayCall.operand, Delay) && matches(code, i))
             {
-                
-                CodeInstruction replacement = new CodeInstruction(
-                    OpCodes.Call,
-                    AccessTools.Method(typeof(ContainerSearchPatch), nameof(GetItemRevealDelayMs)));
-
-                replacement.labels.AddRange(instruction.labels);
-                replacement.blocks.AddRange(instruction.blocks);
-
-                yield return replacement;
-                continue;
+                matchIndex = i;
+                matchCount++;
             }
-
-            yield return instruction;
         }
+
+        if (matchCount != 1)
+        {
+            Log.Warning($"{phase} timing patch skipped. Expected one matching delay, found {matchCount}.");
+            return code;
+        }
+
+        // Change the instruction in place to preserve its branch labels and exception block markers.
+        CodeInstruction constant = code[matchIndex];
+        constant.opcode = OpCodes.Call;
+        constant.operand = typeof(ContainerSearchPatch).GetMethod(replacementName, BindingFlags.Static | BindingFlags.NonPublic);
+        Log.Info($"{phase} timing patch applied.");
+        return code;
     }
 
     private static int GetInitialSearchDelayMs()
     {
-        float multiplier = ModConfig.InitialSearchDelayMultiplier.Value;
-        return Math.Max(0, (int)(VanillaInitialSearchDelayMs * multiplier));
+        return (int)(VanillaInitialSearchDelayMs * ModConfig.InitialSearchDelayMultiplier.Value);
     }
 
-    private static float GetItemRevealDelayMs()
+    private static float GetItemRevealMillisecondsPerSecond()
     {
-        float multiplier = ModConfig.ItemRevealDelayMultiplier.Value;
-        float result = Math.Max(0f, VanillaItemRevealDelayMs * multiplier);
-
-        return result;
+        return MillisecondsPerSecond * ModConfig.ItemRevealDelayMultiplier.Value;
     }
 }
