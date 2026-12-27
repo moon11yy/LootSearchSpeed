@@ -1,32 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>moon11yy.LootSearchSpeed</AssemblyName>
     <RootNamespace>LootSearchSpeed</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
+    <SPT_DIR Condition="'$(SPT_DIR)' == ''">$(MSBuildProjectDirectory)\..</SPT_DIR>
   </PropertyGroup>
 
   <ItemGroup>
-    <Reference Include="Assembly-CSharp">
-      <HintPath>$(SPT_DIR)\EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine">
-      <HintPath>$(SPT_DIR)\EscapeFromTarkov_Data\Managed\UnityEngine.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityEngine.CoreModule">
-      <HintPath>$(SPT_DIR)\EscapeFromTarkov_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="BepInEx">
-      <HintPath>$(SPT_DIR)\BepInEx\core\BepInEx.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="0Harmony">
-      <HintPath>$(SPT_DIR)\BepInEx\core\0Harmony.dll</HintPath>
+    <Reference Include="$(SPT_DIR)\BepInEx\core\BepInEx.Core.dll;
+                        $(SPT_DIR)\BepInEx\core\BepInEx.Unity.IL2CPP.dll;
+                        $(SPT_DIR)\BepInEx\core\Il2CppInterop.Runtime.dll;
+                        $(SPT_DIR)\BepInEx\interop\Assembly-CSharp.dll;
+                        $(SPT_DIR)\BepInEx\interop\Comfort.dll;
+                        $(SPT_DIR)\BepInEx\interop\Il2Cppmscorlib.dll;
+                        $(SPT_DIR)\BepInEx\plugins\sptushonka\SPTushonka.Reflection.dll">
       <Private>false</Private>
     </Reference>
   </ItemGroup>

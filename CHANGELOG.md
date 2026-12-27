@@ -6,6 +6,13 @@ The format is inspired by Keep a Changelog.
 
 ---
 
+## [1.2.0]
+
+- Ported initial search and per-item reveal timing to SPT 5.0.0 (EFT 1.3.5.1.48982).
+- Scoped the opening delay to the search operation entry point so the game can finish or cancel the async search.
+- Used the search operation's item lookup and discovery methods to keep per-item reveal asynchronous, including at 0.0.
+- Set both delay sliders to a 0–2 range in 0.1 increments with vanilla at 0.5.
+
 ## [1.1.0]
 
 - Ported initial container search and per-item reveal timing to SPT 4.1.6 (EFT build 40743).

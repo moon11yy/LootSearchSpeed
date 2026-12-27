@@ -1,9 +1,12 @@
+using System;
 using BepInEx.Configuration;
 
 namespace LootSearchSpeed;
 
 internal static class ModConfig
 {
+    internal const float VanillaDelaySetting = 0.5f;
+
     internal static ConfigEntry<float> InitialSearchDelayMultiplier = null!;
     internal static ConfigEntry<float> ItemRevealDelayMultiplier = null!;
 
@@ -12,17 +15,23 @@ internal static class ModConfig
         InitialSearchDelayMultiplier = config.Bind(
             "Search Speed",
             "InitialSearchDelayMultiplier",
-            0.5f,
+            VanillaDelaySetting,
             new ConfigDescription(
-                "Controls the initial 'Searching...' delay before a container, corpse or other searchable loot opens. 1.0 = vanilla, 0.5 = 2x faster, 0.0 = instant.",
-                new AcceptableValueRange<float>(0f, 10f)));
+                "Controls the initial 'Searching...' delay. 0.5 = vanilla, 0.0 = no perceptible wait, 2.0 = four times the vanilla delay. Step: 0.1.",
+                new TenthStepRange()));
 
         ItemRevealDelayMultiplier = config.Bind(
             "Search Speed",
             "ItemRevealDelayMultiplier",
-            0.5f,
+            VanillaDelaySetting,
             new ConfigDescription(
-                "Controls how quickly items are revealed one by one inside containers, corpses, bags, jackets and similar searchable loot. 1.0 = vanilla, 0.5 = 2x faster, 0.0 = instant.",
-                new AcceptableValueRange<float>(0f, 10f)));
+                "Controls the delay before each item is revealed. 0.5 = vanilla, 0.0 = no perceptible wait, 2.0 = four times the vanilla delay. Step: 0.1.",
+                new TenthStepRange()));
+    }
+
+    private sealed class TenthStepRange() : AcceptableValueRange<float>(0f, 2f)
+    {
+        public override object Clamp(object value) =>
+            MathF.Round((float)base.Clamp(value), 1, MidpointRounding.AwayFromZero);
     }
 }

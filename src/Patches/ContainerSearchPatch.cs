@@ -2,117 +2,125 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
+using Comfort.Common;
 using EFT.InventoryLogic.Operations;
-using HarmonyLib;
-using LootSearchSpeed.Core;
-using LootSearchSpeed.Utils;
+using Il2CppSystem.Threading;
+using Il2CppSystem.Threading.Tasks;
+using SPTushonka.Reflection.Patching;
 
 namespace LootSearchSpeed.Patches;
 
-internal sealed class ContainerSearchPatch : BasePatch
+internal static class ContainerSearchPatch
 {
-    private const int VanillaInitialSearchDelayMs = 2000;
-    private const float MillisecondsPerSecond = 1000f;
+    private const int VanillaOpeningDelayMs = 2000;
 
-    private static readonly MethodInfo Delay = typeof(Task).GetMethod(nameof(Task.Delay), new[] { typeof(int) })!;
+    [ThreadStatic]
+    private static bool _openingDelayPending;
 
-    public ContainerSearchPatch(Harmony harmony) : base(harmony)
+    [ThreadStatic]
+    private static bool _revealDelayPending;
+
+    internal static void Apply()
     {
+        new InitialDelayPatch().Enable();
+        new SearchStartPatch().Enable();
+        new RevealDelayPatch().Enable();
+        new DiscoverItemPatch().Enable();
+        new SinglePlayerDiscoverItemPatch().Enable();
+        new UnknownItemPatch().Enable();
     }
 
-    internal override void Apply()
+    private static int ScaleDelay(int milliseconds, float setting)
     {
-        PatchAsyncMethod(nameof(ActiveSearchContentOperation.Open), nameof(InitialDelayTranspiler));
-        PatchAsyncMethod(nameof(ActiveSearchContentOperation.SearchContent), nameof(ItemRevealDelayTranspiler));
+        if (milliseconds <= 0 || setting == ModConfig.VanillaDelaySetting)
+            return milliseconds;
+
+        // Positive game delays keep their asynchronous boundary even at a setting of zero.
+        return (int)Math.Clamp(milliseconds * ((double)setting / ModConfig.VanillaDelaySetting), 1, int.MaxValue);
     }
 
-    private void PatchAsyncMethod(string methodName, string transpilerName)
+    // The single-player override calls the base method, which starts Open on the same
+    // stack. Scope the timing hook here so IL2CPP owns the async state and cancellation.
+    private sealed class SearchStartPatch : ModulePatch
     {
-        Type operation = typeof(ActiveSearchContentOperation);
-        MethodInfo? method = operation.GetMethod(methodName, Type.EmptyTypes);
-        Type? stateMachine = method?.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType;
-        MethodInfo? moveNext = stateMachine?.GetMethod(
-            "MoveNext", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        protected override MethodBase GetTargetMethod() =>
+            typeof(ActiveSearchContentOperation).GetMethod(
+                nameof(ActiveSearchContentOperation.ExecuteInternal), [typeof(Callback)])!;
 
-        if (moveNext == null)
+        [PatchPrefix]
+        private static void Prefix(out bool __state)
         {
-            Log.Warning($"Could not find the async search target {operation.Name}.{methodName}.");
-            return;
+            __state = _openingDelayPending;
+            _openingDelayPending = true;
         }
 
-        Harmony.Patch(moveNext, transpiler: new HarmonyMethod(typeof(ContainerSearchPatch), transpilerName));
+        [PatchFinalizer]
+        private static void Finalizer(bool __state) => _openingDelayPending = __state;
     }
 
-    private static IEnumerable<CodeInstruction> InitialDelayTranspiler(IEnumerable<CodeInstruction> instructions)
+    // SearchContent checks for an unknown item before starting its timer and again
+    // before revealing the item. Both paths consume this marker within the same stack.
+    private sealed class UnknownItemPatch : ModulePatch
     {
-        return ReplaceDelayConstant(
-            instructions,
-            delayIndexOffset: 1,
-            matches: (code, i) => code[i].opcode == OpCodes.Ldc_I4 &&
-                code[i].operand is int value && value == VanillaInitialSearchDelayMs,
-            replacementName: nameof(GetInitialSearchDelayMs),
-            phase: "Initial search");
-    }
+        protected override MethodBase GetTargetMethod() =>
+            typeof(ActiveSearchContentOperation).GetMethod(nameof(ActiveSearchContentOperation.TryFindUnknownItem))!;
 
-    private static IEnumerable<CodeInstruction> ItemRevealDelayTranspiler(IEnumerable<CodeInstruction> instructions)
-    {
-        return ReplaceDelayConstant(
-            instructions,
-            delayIndexOffset: 3,
-            matches: (code, i) => code[i].opcode == OpCodes.Ldc_R4 &&
-                code[i].operand is float value && value == MillisecondsPerSecond &&
-                code[i + 1].opcode == OpCodes.Mul && code[i + 2].opcode == OpCodes.Conv_I4,
-            replacementName: nameof(GetItemRevealMillisecondsPerSecond),
-            phase: "Item reveal");
-    }
-
-    private static IEnumerable<CodeInstruction> ReplaceDelayConstant(
-        IEnumerable<CodeInstruction> instructions,
-        int delayIndexOffset,
-        Func<IReadOnlyList<CodeInstruction>, int, bool> matches,
-        string replacementName,
-        string phase)
-    {
-        var code = instructions.ToList();
-        int matchIndex = -1;
-        int matchCount = 0;
-        for (int i = 0; i < code.Count - delayIndexOffset; i++)
+        [PatchPostfix]
+        private static void Postfix(ActiveSearchContentOperation __instance, bool __result)
         {
-            CodeInstruction delayCall = code[i + delayIndexOffset];
-            if (delayCall.opcode == OpCodes.Call && Equals(delayCall.operand, Delay) && matches(code, i))
+            _openingDelayPending = false;
+            _revealDelayPending = __result && !__instance.Instant;
+        }
+    }
+
+    private sealed class DiscoverItemPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            typeof(ActiveSearchContentOperation).GetMethod(nameof(ActiveSearchContentOperation.DiscoverItem))!;
+
+        [PatchPrefix]
+        private static void Prefix() => _revealDelayPending = false;
+    }
+
+    private sealed class SinglePlayerDiscoverItemPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            typeof(SinglePlayerSearchContentOperation).GetMethod(nameof(SinglePlayerSearchContentOperation.DiscoverItem))!;
+
+        [PatchPrefix]
+        private static void Prefix() => _revealDelayPending = false;
+    }
+
+    private sealed class InitialDelayPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            typeof(Task).GetMethod(nameof(Task.Delay), [typeof(int)])!;
+
+        [PatchPrefix]
+        private static void Prefix(ref int __0)
+        {
+            if (_openingDelayPending && __0 == VanillaOpeningDelayMs)
             {
-                matchIndex = i;
-                matchCount++;
+                _openingDelayPending = false;
+                __0 = ScaleDelay(__0, ModConfig.InitialSearchDelayMultiplier.Value);
             }
         }
+    }
 
-        if (matchCount != 1)
+    private sealed class RevealDelayPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() =>
+            typeof(Task).GetMethod(nameof(Task.Delay), [typeof(int), typeof(CancellationToken)])!;
+
+        [PatchPrefix]
+        private static void Prefix(ref int __0)
         {
-            Log.Warning($"{phase} timing patch skipped. Expected one matching delay, found {matchCount}.");
-            return code;
+            if (!_revealDelayPending)
+                return;
+
+            _revealDelayPending = false;
+            __0 = ScaleDelay(__0, ModConfig.ItemRevealDelayMultiplier.Value);
         }
-
-        // Change the instruction in place to preserve its branch labels and exception block markers.
-        CodeInstruction constant = code[matchIndex];
-        constant.opcode = OpCodes.Call;
-        constant.operand = typeof(ContainerSearchPatch).GetMethod(replacementName, BindingFlags.Static | BindingFlags.NonPublic);
-        Log.Info($"{phase} timing patch applied.");
-        return code;
-    }
-
-    private static int GetInitialSearchDelayMs()
-    {
-        return (int)(VanillaInitialSearchDelayMs * ModConfig.InitialSearchDelayMultiplier.Value);
-    }
-
-    private static float GetItemRevealMillisecondsPerSecond()
-    {
-        return MillisecondsPerSecond * ModConfig.ItemRevealDelayMultiplier.Value;
     }
 }

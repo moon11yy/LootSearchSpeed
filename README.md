@@ -14,9 +14,9 @@ by <strong>moon11yy</strong>
 
 ---
 
-![SPT](https://img.shields.io/badge/SPT-4.1.6-blue)
+![SPT](https://img.shields.io/badge/SPT-5.0.0-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![C#](https://img.shields.io/badge/C%23-.NET%20Framework%204.7.2-purple)
+![C#](https://img.shields.io/badge/C%23-.NET%2010-purple)
 
 ## ✨ Features
 
@@ -24,7 +24,7 @@ by <strong>moon11yy</strong>
 - Adjustable **item reveal speed** inside searched containers
 - Preserves vanilla search mechanics
 - Supports **Configuration Manager (F12)**
-- Lightweight Harmony patches
+- Client patches through SPT's `ModulePatch`
 - Open source
 
 ---
@@ -41,24 +41,11 @@ by <strong>moon11yy</strong>
 
 ## ⚙️ Configuration
 
-The mod provides two independent settings.
+Both sliders range from **0.0 to 2.0** in **0.1** steps and default to **0.5** (vanilla).
 
 ### InitialSearchDelayMultiplier
 
-Controls how long the initial **Searching...** animation lasts.
-
-| Value |  Result   |
-|-------|-----------|
-| 1.0   | Vanilla   |
-| 0.5   | 2× faster | 
-| 0.25  | 4× faster |
-| 0.0   | Instant   |
-
-Default:
-
-```text
-0.5
-```
+Controls the initial **Searching...** delay for containers and corpses.
 
 ---
 
@@ -66,36 +53,22 @@ Default:
 
 Controls how quickly items appear inside an already opened container.
 
-| Value |  Result   |
-|-------|-----------|
-| 1.0   | Vanilla   |
-| 0.5   | 2× faster |
-| 0.25  | 4× faster |
-| 0.0   | Instant   |
+| Value | Delay |
+|---|---|
+| 0.0 | No perceptible delay |
+| 0.2 | 40% of the vanilla delay |
+| 0.5 | Vanilla |
+| 1.0 | Twice the vanilla delay |
+| 2.0 | Four times the vanilla delay |
 
-Default:
-
-```text
-0.5
-```
+The table applies to both settings. Existing config values round to the nearest tenth.
 
 ---
 
 ## 📦 Installation
 
-1. Download the latest release.
-2. Copy
-
-```
-moon11yy.LootSearchSpeed.dll
-```
-
-into
-
-```
-BepInEx/plugins/
-```
-
+1. Extract the release ZIP into the SPT game folder. The DLL goes in `BepInEx/plugins/LootSearchSpeed/`.
+2. Remove any older copy of `moon11yy.LootSearchSpeed.dll` from `BepInEx/plugins/`.
 3. Launch SPT.
 4. Configure the mod through **F12** (Configuration Manager).
 
@@ -103,7 +76,7 @@ BepInEx/plugins/
 
 ## ✅ Compatibility
 
-- SPT **4.1.6** (EFT build **40743**)
+- SPT **5.0.0** (EFT **1.3.5.1.48982**, IL2CPP)
 - Client-side only
 - Works with existing saves
 
@@ -114,17 +87,17 @@ BepInEx/plugins/
 The project is open source and uses:
 
 - C#
-- .NET Framework 4.7.2
-- Harmony
-- BepInEx
+- .NET 10
+- BepInEx 6 (BepInXDX)
+- SPT `ModulePatch`
 
-Set `SPT_DIR` to the root of an SPT 4.1.6 installation when building:
+Build with the .NET 10 SDK. Give `SPT_DIR` the path to an SPT 5.0.0 installation that has generated its `BepInEx/interop` assemblies. The project uses its parent directory by default.
 
 ```powershell
 dotnet build -c Release -p:SPT_DIR="C:\Games\SPT"
 ```
 
-The plugin DLL is built into `bin/Release/net472/`.
+The plugin DLL is built into `bin/Release/net10.0/`.
 
 ---
 
